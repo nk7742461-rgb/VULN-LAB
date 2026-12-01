@@ -1,3 +1,7 @@
+🚀 **Live Website:** https://vuln-lab-uj2i.onrender.com
+
+💻 **GitHub Repository:** https://github.com/nk7742461-rgb/VULN-LAB
+
 # VULN LAB
 ### Python Vulnerability Assessment Lab
 
@@ -67,13 +71,13 @@ Vulnerable Assessment Lab/
 ### 1. Clone the Repository
 
 ```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
+git clone https://github.com/nk7742461-rgb/VULN-LAB.git
 ```
 
 ### 2. Open Project Folder
 
 ```bash
-cd "Vulnerable Assessment Lab"
+cd VULN-LAB
 ```
 
 ### 3. Create Virtual Environment
