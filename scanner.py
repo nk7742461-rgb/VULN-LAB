@@ -3,8 +3,7 @@ from datetime import datetime
 from urllib.parse import urlparse
 
 
-TARGET_URL = "http://127.0.0.1:5000/"
-
+TARGET_URL = "https://vuln-lab-uj2i.onrender.com"
 
 def run_security_assessment():
     scan_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
