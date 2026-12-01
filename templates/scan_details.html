@@ -1,0 +1,311 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Scan Details | VULN LAB</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            background: #0b1120;
+            color: #e2e8f0;
+        }
+
+        .main {
+            max-width: 1100px;
+            margin: auto;
+            padding: 35px;
+        }
+
+        .header {
+            margin-bottom: 25px;
+        }
+
+        .header h1 {
+            color: #38bdf8;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            color: #94a3b8;
+        }
+
+        .back-button {
+            display: inline-block;
+            background: #0284c7;
+            color: white;
+            padding: 12px 20px;
+            border-radius: 7px;
+            text-decoration: none;
+            margin-bottom: 25px;
+            transition: all 0.3s ease;
+        }
+
+        .back-button:hover {
+            background: #0ea5e9;
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 6px 20px rgba(14, 165, 233, 0.4);
+        }
+
+        .download-button {
+            display: inline-block;
+            background: #16a34a;
+            color: white;
+            padding: 12px 20px;
+            border-radius: 7px;
+            text-decoration: none;
+            margin-bottom: 25px;
+            margin-left: 10px;
+            font-weight: bold;
+        }
+
+        .download-button {
+            transition: all 0.3s ease;
+        }
+
+        .download-button:hover {
+            background: #15803d;
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 6px 20px rgba(22, 163, 74, 0.4);
+        }
+
+        .excel-download-button {
+            background: #2563eb;
+        }
+
+        .excel-download-button:hover {
+            background: #1d4ed8;
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4);
+        }
+
+        .card {
+            background: #172338;
+            padding: 25px;
+            border-radius: 12px;
+            border: 1px solid #26364d;
+            margin-bottom: 25px;
+            transition: all 0.3s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+            border-color: #38bdf8;
+            box-shadow: 0 8px 25px rgba(56, 189, 248, 0.2);
+        }
+
+        .card h2 {
+            color: #38bdf8;
+            margin-bottom: 20px;
+        }
+
+        .details-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+        }
+
+        .detail-item {
+            background: #0f1a2d;
+            padding: 18px;
+            border-radius: 8px;
+            border: 1px solid transparent;
+            transition: all 0.3s ease;
+        }
+
+        .detail-item:hover {
+            transform: translateY(-5px);
+            background: #1e293b;
+            border-color: #38bdf8;
+            box-shadow: 0 6px 18px rgba(56, 189, 248, 0.2);
+        }
+        .detail-item p {
+            color: #94a3b8;
+            margin-bottom: 8px;
+        }
+
+        .detail-item h3 {
+            font-size: 20px;
+        }
+
+        .risk-HIGH {
+            color: #f87171;
+        }
+
+        .risk-MEDIUM {
+            color: #facc15;
+        }
+
+        .risk-LOW {
+            color: #4ade80;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 15px;
+            text-align: left;
+            border-bottom: 1px solid #334155;
+        }
+
+        th {
+            color: #38bdf8;
+            background: #1e293b;
+        }
+
+        tbody tr {
+            transition: all 0.25s ease;
+        }
+
+        tbody tr:hover td {
+            background: #26364d;
+            color: #38bdf8;
+        }
+
+        .table-container {
+            overflow-x: auto;
+        }
+
+        .status {
+            font-weight: bold;
+        }
+
+        @media (max-width: 700px) {
+            .main {
+                padding: 20px;
+            }
+
+            .details-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="main">
+
+        <div class="header">
+            <h1>VULN LAB</h1>
+            <p>Individual Security Assessment Report</p>
+        </div>
+
+        <a href="/history" class="back-button">
+            &larr; Back to Scan History
+        </a>
+
+
+        <a href="{{ url_for('download_scan_report', scan_id=scan.id) }}"
+           class="download-button">
+            Download PDF Report
+        </a>
+        <a href="{{ url_for('download_scan_excel', scan_id=scan.id) }}"
+            class="download-button excel-download-button">
+            Download Excel Report
+        </a>
+
+
+        <div class="card">
+
+            <h2>Scan Summary</h2>
+
+            <div class="details-grid">
+
+                <div class="detail-item">
+                    <p>Scan ID</p>
+                    <h3>{{ scan.id }}</h3>
+                </div>
+
+                <div class="detail-item">
+                    <p>Scan Date</p>
+                    <h3>{{ scan.scan_time }}</h3>
+                </div>
+
+                <div class="detail-item">
+                    <p>HTTP Status Code</p>
+                    <h3>{{ scan.status_code }}</h3>
+                </div>
+
+                <div class="detail-item">
+                    <p>Issues Found</p>
+                    <h3>{{ scan.issues }}</h3>
+                </div>
+
+                <div class="detail-item">
+                    <p>Risk Level</p>
+                    <h3 class="risk-{{ scan.risk_level }}">
+                        {{ scan.risk_level }}
+                    </h3>
+                </div>
+
+            </div>
+
+        </div>
+
+        <div class="card">
+
+            <h2>Security Assessment Results</h2>
+
+            <div class="table-container">
+
+                <table>
+
+                    <thead>
+                        <tr>
+                            <th>Security Check</th>
+                            <th>Status</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for item in scan.results %}
+
+                        <tr>
+                            <td>{{ item.name }}</td>
+
+                            <td class="status">
+                                {{ item.status }}
+                            </td>
+
+                            <td>
+                                {{ item.get("details", "No additional details") }}
+                            </td>
+                        </tr>
+
+                        {% else %}
+
+                        <tr>
+                            <td colspan="3">
+                                No assessment results available.
+                            </td>
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</body>
+</html>

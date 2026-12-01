@@ -1,0 +1,565 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Vulnerability Assessment Lab</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            background: #0b1120;
+            color: #e2e8f0;
+        }
+
+        .sidebar {
+            width: 240px;
+            height: 100vh;
+            background: #111c30;
+            position: fixed;
+            padding: 30px 20px;
+        }
+
+        .logo {
+            color: #38bdf8;
+            font-size: 23px;
+            font-weight: bold;
+            margin-bottom: 40px;
+        }
+
+        .sidebar a {
+            display: block;
+            color: #94a3b8;
+            text-decoration: none;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+            border-left: 3px solid transparent;
+        }
+
+        .sidebar a:hover {
+            background: #1e293b;
+            color: #38bdf8;
+            border-left: 3px solid #38bdf8;
+            padding-left: 20px;
+        }
+
+        .main {
+            margin-left: 240px;
+            padding: 35px;
+        }
+
+        .header {
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            color: #94a3b8;
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .card {
+            background: #172338;
+            padding: 25px;
+            border-radius: 12px;
+            border: 1px solid #26364d;
+            transition: all 0.3s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-10px) scale(1.02);
+            border-color: #38bdf8;
+            background: #1e293b;
+            box-shadow: 0 10px 30px rgba(56, 189, 248, 0.3);
+        }
+
+        .card h3 {
+            color: #94a3b8;
+            margin-bottom: 15px;
+        }
+
+        .card h2 {
+            color: #38bdf8;
+            font-size: 28px;
+        }
+
+        .section {
+            background: #172338;
+            padding: 25px;
+            border-radius: 12px;
+            margin-bottom: 25px;
+            border: 1px solid #26364d;
+            transition: all 0.3s ease;
+        }
+
+        .section:hover {
+            transform: translateY(-5px);
+            border-color: #38bdf8;
+            box-shadow: 0 8px 24px rgba(56, 189, 248, 0.18);
+        }
+
+        .section h2 {
+            margin-bottom: 20px;
+        }
+
+        .section p {
+            margin: 12px 0;
+            color: #cbd5e1;
+        }
+
+        .scan-button {
+            background: #0284c7;
+            color: white;
+            border: none;
+            padding: 13px 25px;
+            border-radius: 7px;
+            cursor: pointer;
+            font-size: 15px;
+            margin-top: 10px;
+            transition: all 0.3s ease;
+        }
+
+        .scan-button:hover {
+            background: #0369a1;
+        }
+
+        .scan-progress {
+            display: none;
+            margin-top: 20px;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 12px;
+            background: #26364d;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            width: 35%;
+            height: 100%;
+            background: #38bdf8;
+            border-radius: 10px;
+            animation: scanning 1.5s ease-in-out infinite alternate;
+        }
+
+        @keyframes scanning {
+            from {
+                width: 10%;
+            }
+            to {
+                width: 95%;
+            }
+        }
+
+        .pdf-button {
+            background: #0284c7;
+            box-shadow: 0 4px 12px rgba(2, 132, 199, 0.2);
+        }
+
+        .pdf-button:hover {
+            background: #0ea5e9;
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 6px 20px rgba(14, 165, 233, 0.4);
+        }
+
+        .export-button {
+            display: inline-block;
+            background: #16a34a;
+            color: white;
+            text-decoration: none;
+            padding: 13px 25px;
+            border-radius: 7px;
+            margin-top: 10px;
+            font-size: 15px;
+            transition: all 0.3s ease;
+        }
+
+        .export-button:hover {
+            background: #22c55e;
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 6px 20px rgba(34, 197, 94, 0.4);
+        }
+
+        .csv-button {
+            background: #d97706 !important;
+        }
+
+        .csv-button:hover {
+            background: #f59e0b !important;
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 6px 20px rgba(245, 158, 11, 0.4);
+        }
+
+        .excel-button {
+            background: #15803d;
+        }
+
+        .excel-button:hover {
+            background: #22c55e;
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 6px 20px rgba(34, 197, 94, 0.4);
+        }
+
+        .pass {
+            color: #4ade80;
+            font-weight: bold;
+        }
+
+        .warning {
+            color: #f87171;
+            font-weight: bold;
+        }
+
+        .risk-bar {
+            background: #26364d;
+            height: 14px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+
+        .risk-fill {
+            height: 14px;
+            border-radius: 10px;
+        }
+
+        @media (max-width: 800px) {
+            .sidebar {
+                width: 100%;
+                height: auto;
+                position: relative;
+            }
+
+            .main {
+                margin-left: 0;
+                padding: 20px;
+            }
+
+            .cards {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="sidebar">
+
+        <div class="logo">VULN LAB</div>
+
+        <a href="/dashboard">Dashboard</a>
+        <a href="/history">Scan History</a>
+        <a href="#assessment">Security Scan</a>
+        <a href="#reports">Assessment Reports</a>
+        <a href="#about">About Project</a>
+
+    </div>
+
+    <div class="main">
+
+        <div class="header">
+            <h1>Security Dashboard</h1>
+            <p>Python Vulnerability Assessment Lab</p>
+        </div>
+
+        <!-- MAIN DASHBOARD CARDS -->
+
+        <div class="cards">
+
+            <div class="card">
+                <h3>Total Scans</h3>
+                <h2>{{ total_scans }}</h2>
+            </div>
+
+            <div class="card">
+                <h3>Total Issues</h3>
+                <h2>{{ total_issues }}</h2>
+            </div>
+
+            <div class="card">
+                <h3>Security Status</h3>
+                <h2>
+                    {% if assessment and assessment.success %}
+                        {% if assessment.issues == 0 %}
+                            Secure
+                        {% else %}
+                            Review
+                        {% endif %}
+                    {% else %}
+                        Pending
+                    {% endif %}
+                </h2>
+            </div>
+
+        </div>
+
+        <!-- RISK CARDS -->
+
+        <div class="cards">
+
+            <div class="card">
+                <h3>LOW Risk Scans</h3>
+                <h2 style="color: #4ade80;">
+                    {{ risk_counts["LOW"] }}
+                </h2>
+            </div>
+
+            <div class="card">
+                <h3>MEDIUM Risk Scans</h3>
+                <h2 style="color: #facc15;">
+                    {{ risk_counts["MEDIUM"] }}
+                </h2>
+            </div>
+
+            <div class="card">
+                <h3>HIGH Risk Scans</h3>
+                <h2 style="color: #f87171;">
+                    {{ risk_counts["HIGH"] }}
+                </h2>
+            </div>
+
+        </div>
+
+        <!-- RISK DISTRIBUTION ANALYTICS -->
+
+        {% set total_risk_scans = risk_counts["LOW"] + risk_counts["MEDIUM"] + risk_counts["HIGH"] %}
+
+        {% set low_percent = (risk_counts["LOW"] / total_risk_scans * 100) if total_risk_scans > 0 else 0 %}
+
+        {% set medium_percent = (risk_counts["MEDIUM"] / total_risk_scans * 100) if total_risk_scans > 0 else 0 %}
+
+        {% set high_percent = (risk_counts["HIGH"] / total_risk_scans * 100) if total_risk_scans > 0 else 0 %}
+
+        <div class="section">
+
+            <h2>Risk Distribution Analytics</h2>
+
+            <p>LOW Risk: {{ risk_counts["LOW"] }} scans</p>
+
+            <div class="risk-bar">
+                <div class="risk-fill"
+                     style="background: #4ade80; width: {{ low_percent }}%;">
+                </div>
+            </div>
+
+            <p>MEDIUM Risk: {{ risk_counts["MEDIUM"] }} scans</p>
+
+            <div class="risk-bar">
+                <div class="risk-fill"
+                     style="background: #facc15; width: {{ medium_percent }}%;">
+                </div>
+            </div>
+
+            <p>HIGH Risk: {{ risk_counts["HIGH"] }} scans</p>
+
+            <div class="risk-bar">
+                <div class="risk-fill"
+                     style="background: #f87171; width: {{ high_percent }}%;">
+                </div>
+            </div>
+
+        </div>
+
+        <!-- SECURITY ASSESSMENT -->
+
+        <div class="section" id="assessment">
+
+            <h2>Security Assessment</h2>
+
+            <p>
+                Scan your local application for basic
+                security configuration issues.
+            </p>
+
+            <form action="/scan" method="POST" id="scanForm">
+
+                <button class="scan-button" type="submit">
+                    Start Assessment
+                </button>
+
+            </form>
+
+            <div class="scan-progress" id="scanProgress">
+
+                <h3 style="color: #38bdf8; margin-bottom: 12px;">
+                    Scanning in progress...
+                </h3>
+
+                <div class="progress-bar">
+                    <div class="progress-fill"></div>
+                </div>
+
+                <p style="color: #94a3b8; margin-top: 10px;">
+                    Please wait while security assessment is running.
+                </p>
+
+            </div>
+
+        </div>
+
+        <!-- ASSESSMENT RESULTS -->
+
+        {% if assessment %}
+
+        <div class="section">
+
+            <h2>Assessment Results</h2>
+
+            {% if assessment.success %}
+
+                <p>
+                    HTTP Status Code:
+                    {{ assessment.status_code }}
+                </p>
+
+                <p>
+                    Scan Date & Time:
+                    {{ assessment.scan_time }}
+                </p>
+
+                <p>
+                    Issues Found:
+                    {{ assessment.issues }}
+                </p>
+
+                <p>
+                    Risk Level:
+
+                    {% if assessment.risk_level == "HIGH" %}
+                        <span class="warning">HIGH</span>
+
+                    {% elif assessment.risk_level == "MEDIUM" %}
+                        <span style="color: #facc15; font-weight: bold;">
+                            MEDIUM
+                        </span>
+
+                    {% else %}
+                        <span class="pass">LOW</span>
+                    {% endif %}
+                </p>
+
+                <h3>Security Checks</h3>
+
+                {% for item in assessment.results %}
+
+                    <p>
+                        {{ item.name }} -
+
+                        {% if item.status == "PASS" %}
+                            <span class="pass">PASS</span>
+
+                        {% elif item.status == "INFO" %}
+                            <span style="color: #60a5fa; font-weight: bold;">
+                                INFO
+                            </span>
+
+                        {% else %}
+                            <span class="warning">WARNING</span>
+                        {% endif %}
+                    </p>
+
+                {% endfor %}
+
+            {% else %}
+
+                <p class="warning">
+                    {{ assessment.error }}
+                </p>
+
+            {% endif %}
+
+        </div>
+
+        {% endif %}
+
+        <!-- REPORTS -->
+
+        <div class="section" id="reports">
+
+            <h2>Assessment Reports</h2>
+
+            <p>
+                Your security assessment results will
+                appear above after scanning.
+            </p>
+
+            {% if assessment and assessment.success %}
+
+                <a href="/download-report">
+                    <button class="scan-button pdf-button" type="button">
+                        Download PDF Report
+                    </button>
+                </a>
+
+            {% endif %}
+
+            <a href="/export-csv" class="export-button csv-button">
+                Export Scan History CSV
+            </a>
+
+            <a href="/export-excel" class="export-button excel-button">
+                Export Scan History Excel
+            </a>
+
+        </div>
+
+        <!-- ABOUT PROJECT -->
+
+        <div class="section" id="about">
+
+            <h2>About This Project</h2>
+
+            <p>
+                Python Vulnerability Assessment Lab is
+                a beginner-friendly cybersecurity project
+                built using Python, Flask and Requests.
+            </p>
+
+            <p>
+                It checks basic HTTP security headers
+                and cookie security flags on a local
+                application.
+            </p>
+
+        </div>
+
+    </div>
+
+    <script>
+    document.getElementById("scanForm").addEventListener("submit", function() {
+
+        document.getElementById("scanProgress").style.display = "block";
+
+        const button = this.querySelector("button");
+
+        button.disabled = true;
+        button.innerText = "Scanning...";
+
+    });
+</script>
+
+</body>
+</html>
