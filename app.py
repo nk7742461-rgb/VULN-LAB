@@ -27,6 +27,9 @@ from flask import (
 )
 
 from flask_wtf.csrf import CSRFProtect, CSRFError
+from flask_limiter import Limiter
+from flask_limiter.errors import RateLimitExceeded
+from flask_limiter.util import get_remote_address
 
 from werkzeug.security import check_password_hash
 
@@ -63,7 +66,12 @@ from datetime import datetime
 
 app = Flask(__name__)
 
-APP_ENV = os.environ.get("APP_ENV", "development").lower()
+APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
+
+if APP_ENV not in ("development", "production"):
+    raise RuntimeError(
+        "APP_ENV must be either 'development' or 'production'."
+    )
 
 SECRET_KEY = os.environ.get("SECRET_KEY")
 
@@ -94,6 +102,26 @@ app.config.update(
 
 # Enable CSRF protection on all POST requests.
 csrf = CSRFProtect(app)
+
+# --------------------------------------------------
+# AUTHENTICATION RATE LIMITING
+# --------------------------------------------------
+
+RATE_LIMIT_STORAGE_URI = os.environ.get("RATE_LIMIT_STORAGE_URI")
+
+if APP_ENV == "production" and not RATE_LIMIT_STORAGE_URI:
+    raise RuntimeError(
+        "RATE_LIMIT_STORAGE_URI is required in production. "
+        "Configure shared Redis storage before deployment."
+    )
+
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    default_limits=[],
+    storage_uri=RATE_LIMIT_STORAGE_URI or "memory://",
+    headers_enabled=True
+)
 
 logging.basicConfig(level=logging.ERROR)
 
@@ -362,6 +390,7 @@ def about():
 # --------------------------------------------------
 
 @app.route("/register", methods=["GET", "POST"])
+@limiter.limit("3 per hour", methods=["POST"])
 def register():
 
     if session.get("user_id"):
@@ -448,6 +477,7 @@ def register():
 # --------------------------------------------------
 
 @app.route("/login", methods=["GET", "POST"])
+@limiter.limit("5 per minute", methods=["POST"])
 def login():
 
     if session.get("user_id"):
@@ -829,6 +859,24 @@ def download_scan_report(scan_id):
 # EXPORT USER SCAN HISTORY TO CSV
 # --------------------------------------------------
 
+def safe_csv_value(value):
+    """Prevent spreadsheet formula injection in CSV exports."""
+
+    if value is None:
+        return ""
+
+    if isinstance(value, (int, float, bool)):
+        return value
+
+    text = str(value)
+    first_non_whitespace = text.lstrip()
+
+    if first_non_whitespace.startswith(("=", "+", "-", "@")):
+        return "'" + text
+
+    return text
+
+
 @app.route("/export-csv")
 @login_required
 def export_csv():
@@ -862,8 +910,9 @@ def export_csv():
 
                 check_name = item.get("name")
 
-                if check_name and check_name not in security_checks:
-                    security_checks.append(check_name)
+                if isinstance(check_name, str) and check_name:
+                    if check_name not in security_checks:
+                        security_checks.append(check_name)
 
         writer.writerow(["VULNERABILITY ASSESSMENT LAB"])
         writer.writerow(["User Scan History Report"])
@@ -908,7 +957,10 @@ def export_csv():
             "HTTP Status",
             "Issues",
             "Risk Level"
-        ] + security_checks)
+        ] + [
+            safe_csv_value(check)
+            for check in security_checks
+        ])
 
         for row in history_data:
 
@@ -925,15 +977,22 @@ def export_csv():
             result_map = {
                 item.get("name"): item.get("status", "")
                 for item in results
-                if isinstance(item, dict) and item.get("name")
+                if (
+                    isinstance(item, dict)
+                    and isinstance(item.get("name"), str)
+                    and item.get("name")
+                )
             }
 
-            writer.writerow(
-                list(row[:5]) + [
-                    result_map.get(check, "")
-                    for check in security_checks
-                ]
-            )
+            csv_values = list(row[:5]) + [
+                result_map.get(check, "")
+                for check in security_checks
+            ]
+
+            writer.writerow([
+                safe_csv_value(value)
+                for value in csv_values
+            ])
 
         csv_data = io.BytesIO(
             output.getvalue().encode("utf-8-sig")
@@ -1036,6 +1095,19 @@ def handle_csrf_error(error):
     return error_response(
         "Your form session expired or the security token is invalid. Please reload the page and try again.",
         400
+    )
+
+
+# --------------------------------------------------
+# RATE LIMIT ERROR HANDLER
+# --------------------------------------------------
+
+@app.errorhandler(RateLimitExceeded)
+def handle_rate_limit_error(error):
+
+    return error_response(
+        "Too many requests. Please wait before trying again.",
+        429
     )
 
 

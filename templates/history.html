@@ -297,6 +297,12 @@
         <a href="/dashboard#assessment">Security Scan</a>
         <a href="/dashboard#reports">Assessment Reports</a>
         <a href="/dashboard#about">About Project</a>
+        <form action="{{ url_for('logout') }}" method="POST" style="margin-top:18px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" style="width:100%; padding:14px; border:1px solid #334155; border-radius:8px; background:#1e293b; color:#f87171; font-weight:700; cursor:pointer;">
+                Sign Out
+            </button>
+        </form>
 
     </div>
 

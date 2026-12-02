@@ -16,3 +16,12 @@ Thumbs.db
 # Local backup files (never commit)
 *.backup
 *_backup
+
+# Phase 2 local backups (never commit)
+.phase2_backups/
+
+# Timestamped backup files
+*.backup*
+.pytest_cache/
+*_backup.*
+backup_*

@@ -895,6 +895,12 @@
                 <span class="nav-icon">◆</span> About Project
             </a>
         </nav>
+        <form action="{{ url_for('logout') }}" method="POST" style="margin-top:18px; padding:0 8px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" style="width:100%; padding:12px; border:1px solid #334155; border-radius:9px; background:#172338; color:#f87171; font-weight:700; cursor:pointer;">
+                Sign Out
+            </button>
+        </form>
 
         <div class="sidebar-bottom">
             <strong style="color:#38bdf8;">VULN LAB</strong><br>
