@@ -5,8 +5,7 @@ VULN LAB is an educational cybersecurity web application built using Python and 
 
 **GitHub Repository:** https://github.com/nk7742461-rgb/VULN-LAB
 
-**Live Application:** https://vuln-lab-uj2i.onrender.com
-
+**Live Application:** https://vuln-lab-phase2.onrender.com
 ---
 
 ## Project Status
