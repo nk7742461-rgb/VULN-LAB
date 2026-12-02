@@ -47,8 +47,11 @@ from database import (
     get_scan_history,
     get_scan_statistics,
     export_scan_history,
-    get_scan_by_id
+    get_scan_by_id,
+    save_scan
 )
+
+from modules.safe_scanner import run_safe_assessment
 
 from report_generator import generate_pdf_report
 
@@ -693,17 +696,64 @@ def dashboard():
 
 @app.route("/scan", methods=["POST"])
 @login_required
+@limiter.limit("3 per minute", methods=["POST"])
 def scan():
 
-    # Scanning remains disabled until the new scanner has
-    # URL, DNS, private-IP and redirect protections.
+    user_id = g.current_user["id"]
 
-    flash(
-        "Scanning is temporarily disabled during the Phase 2 security upgrade.",
-        "error"
-    )
+    # Require explicit authorization for every assessment.
+    if request.form.get("authorization") != "yes":
+        flash(
+            "Confirm that you own this website or have explicit permission.",
+            "error"
+        )
+        return redirect(url_for("dashboard"))
 
-    return redirect(url_for("dashboard")), 503
+    website_id_raw = request.form.get("website_id", "").strip()
+
+    if not website_id_raw.isdigit() or int(website_id_raw) <= 0:
+        flash("Please select a valid registered website.", "error")
+        return redirect(url_for("dashboard"))
+
+    website_id = int(website_id_raw)
+
+    try:
+        # Fetch the target only from the authenticated user's database.
+        website = get_website_by_id(website_id, user_id)
+
+        if website is None:
+            flash("Registered website was not found.", "error")
+            return redirect(url_for("dashboard"))
+
+        assessment = run_safe_assessment(website["url"])
+
+        if not isinstance(assessment, dict) or not assessment.get("success"):
+            message = (
+                assessment.get("error", "The assessment could not be completed.")
+                if isinstance(assessment, dict)
+                else "The assessment could not be completed."
+            )
+            flash(str(message), "error")
+            return redirect(url_for("dashboard"))
+
+        scan_id = save_scan(
+            assessment,
+            user_id,
+            website_id
+        )
+
+        flash("Security assessment completed successfully.", "success")
+
+        return redirect(
+            url_for("scan_details", scan_id=scan_id)
+        )
+
+    except Exception:
+        logging.exception("Security scan route error")
+        return error_response(
+            "Unable to complete this security assessment.",
+            500
+        )
 
 
 # --------------------------------------------------

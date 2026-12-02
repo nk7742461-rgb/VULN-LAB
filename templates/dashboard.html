@@ -1144,6 +1144,28 @@
                                 Website ID: {{ website.id }}
                             </small>
 
+                            <form action="{{ url_for('scan') }}" method="POST"
+                                  style="display:grid;gap:10px;margin-top:14px;">
+
+                                <input type="hidden" name="csrf_token"
+                                       value="{{ csrf_token() }}">
+                                <input type="hidden" name="website_id"
+                                       value="{{ website.id }}">
+
+                                <label style="display:flex;gap:9px;align-items:flex-start;">
+                                    <input type="checkbox" name="authorization"
+                                           value="yes" required>
+                                    <span>
+                                        I own this website or have explicit permission
+                                        to assess it.
+                                    </span>
+                                </label>
+
+                                <button type="submit" class="btn btn-primary">
+                                    Start Assessment
+                                </button>
+                            </form>
+
                             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:16px;">
 
                                 <form action="{{ url_for('edit_website_route', website_id=website.id) }}"
@@ -1214,9 +1236,7 @@
             <div class="target-info">
                 <strong>CONFIGURED SCAN TARGET</strong>
                 <p>
-                    The target website is configured inside
-                    <b>scanner.py</b>. This dashboard does not accept a
-                    custom target URL.
+                    Choose a website from your registered websites above. The scanner uses its saved URL and does not accept custom target URLs.
                 </p>
             </div>
 
@@ -1227,14 +1247,10 @@
                 security configuration checks and is not a full penetration test.
             </div>
 
-            <form action="/scan" method="POST" id="scanForm">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-                <button type="submit" class="btn btn-primary scan-button" id="scanButton">
-                    ▶ &nbsp; Start Security Assessment
-                </button>
-
-            </form>
+            <p>
+                Select a registered website above and use its individual
+                Start Assessment button. Only that saved website URL is assessed.
+            </p>
 
             <div class="scan-wait" id="scanWait" role="status" aria-live="polite">
                 Assessment request submitted. Waiting for the server response...
