@@ -1,270 +1,408 @@
 
 import os
 import json
+import tempfile
 from datetime import datetime
 
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
+from openpyxl.styles import (
+    Font,
+    PatternFill,
+    Border,
+    Side,
+    Alignment
+)
 from openpyxl.utils import get_column_letter
+
+
+DARK_BLUE = "17365D"
+LIGHT_BLUE = "D9EAF7"
+WHITE = "FFFFFF"
+LIGHT_GREY = "F2F5F9"
+
+
+def safe_cell_value(value):
+    """Prevent spreadsheet formula injection from untrusted text."""
+
+    if value is None:
+        return ""
+
+    if isinstance(value, (int, float, bool)):
+        return value
+
+    value = str(value)
+
+    if value.lstrip().startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + value
+
+    return value
+
+
+def parse_results(raw_results):
+    """Safely decode stored scan results."""
+
+    if isinstance(raw_results, list):
+        results = raw_results
+    else:
+        try:
+            results = json.loads(raw_results or "[]")
+        except (json.JSONDecodeError, TypeError):
+            return []
+
+    if not isinstance(results, list):
+        return []
+
+    return [
+        item for item in results
+        if isinstance(item, dict)
+    ]
 
 
 def generate_excel_report(history_data, output_path=None):
 
-    os.makedirs("reports", exist_ok=True)
+    history_data = list(history_data or [])
 
-    if output_path is None:
-        output_path = os.path.join(
-            "reports",
-            "Security_Scan_History.xlsx"
+    reports_dir = os.path.abspath("reports")
+    os.makedirs(reports_dir, exist_ok=True)
+
+    generated_temp_file = output_path is None
+
+    if generated_temp_file:
+        file_descriptor, output_path = tempfile.mkstemp(
+            prefix="Security_Scan_History_",
+            suffix=".xlsx",
+            dir=reports_dir
+        )
+        os.close(file_descriptor)
+
+    else:
+        output_path = os.path.abspath(output_path)
+
+        parent_dir = os.path.dirname(output_path)
+        if parent_dir:
+            os.makedirs(parent_dir, exist_ok=True)
+
+    workbook = None
+
+    try:
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Security Scan Report"
+
+        thin_border = Border(
+            left=Side(style="thin", color="B4C6E7"),
+            right=Side(style="thin", color="B4C6E7"),
+            top=Side(style="thin", color="B4C6E7"),
+            bottom=Side(style="thin", color="B4C6E7")
         )
 
-    file_path = output_path
-
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "Security Scan Report"
-
-    # Colors
-    dark_blue = "17365D"
-    light_blue = "D9EAF7"
-    white = "FFFFFF"
-    green = "70AD47"
-    red = "C00000"
-    yellow = "FFC000"
-
-    # Styles
-    thin_border = Border(
-        left=Side(style="thin", color="B4C6E7"),
-        right=Side(style="thin", color="B4C6E7"),
-        top=Side(style="thin", color="B4C6E7"),
-        bottom=Side(style="thin", color="B4C6E7")
-    )
-
-    # Report Title
-    sheet.merge_cells("A1:O1")
-    sheet["A1"] = "VULNERABILITY ASSESSMENT LAB"
-    sheet["A1"].font = Font(
-        bold=True, size=18, color=white
-    )
-    sheet["A1"].fill = PatternFill(
-        "solid", fgColor=dark_blue
-    )
-    sheet["A1"].alignment = Alignment(
-        horizontal="center"
-    )
-    sheet.row_dimensions[1].height = 35
-
-    # Subtitle
-    sheet.merge_cells("A2:O2")
-    sheet["A2"] = "Professional Security Scan History Report"
-    sheet["A2"].font = Font(
-        bold=True, size=12, color=dark_blue
-    )
-    sheet["A2"].alignment = Alignment(
-        horizontal="center"
-    )
-
-    # Report Information
-    sheet["A4"] = "Report Generated:"
-    sheet["B4"] = datetime.now().strftime(
-        "%d-%m-%Y %H:%M:%S"
-    )
-
-    sheet["A5"] = "Total Scans:"
-    sheet["B5"] = len(history_data)
-
-    # Risk Summary
-    risk_summary = {
-        "LOW": 0,
-        "MEDIUM": 0,
-        "HIGH": 0
-    }
-
-    for row in history_data:
-        risk_level = row[4]
-
-        if risk_level in risk_summary:
-            risk_summary[risk_level] += 1
-
-    sheet["A7"] = "RISK SUMMARY"
-    sheet["A7"].font = Font(
-        bold=True, size=13, color=white
-    )
-    sheet["A7"].fill = PatternFill(
-        "solid", fgColor=dark_blue
-    )
-
-    sheet.append(["Risk Level", "Total Scans"])
-
-    for cell in sheet[8][:2]:
-        cell.font = Font(bold=True, color=white)
-        cell.fill = PatternFill(
-            "solid", fgColor=dark_blue
+        # Report title
+        sheet.merge_cells("A1:O1")
+        sheet["A1"] = "VULNERABILITY ASSESSMENT LAB"
+        sheet["A1"].font = Font(
+            bold=True,
+            size=18,
+            color=WHITE
         )
-
-    for risk, count in risk_summary.items():
-        sheet.append([risk, count])
-
-    # Scan History Header
-    headers = [
-        "Scan ID",
-        "Scan Time",
-        "HTTP Status",
-        "Issues",
-        "Risk Level"
-    ]
-
-    security_checks = []
-
-
-    for row in history_data:
-        try:
-            results = json.loads(row[5]) if row[5] else []
-        except (json.JSONDecodeError, TypeError):
-            results = []
-
-        for item in results:
-            name = item.get("name")
-
-            if name and name not in security_checks:
-                security_checks.append(name)
-
-    headers.extend(security_checks)
-
-    header_row = 13
-
-    sheet.merge_cells(
-        start_row=12,
-        start_column=1,
-        end_row=12,
-        end_column=len(headers)
-    )
-
-    sheet.cell(
-        row=12,
-        column=1,
-        value="DETAILED SCAN HISTORY"
-    )
-
-    sheet.cell(row=12, column=1).font = Font(
-        bold=True, size=13, color=white
-    )
-    sheet.cell(row=12, column=1).fill = PatternFill(
-        "solid", fgColor=dark_blue
-    )
-
-    for col, header in enumerate(headers, start=1):
-        cell = sheet.cell(
-            row=header_row,
-            column=col,
-            value=header
+        sheet["A1"].fill = PatternFill(
+            "solid",
+            fgColor=DARK_BLUE
         )
-        cell.font = Font(bold=True, color=white)
-        cell.fill = PatternFill(
-            "solid", fgColor=dark_blue
-        )
-        cell.alignment = Alignment(
+        sheet["A1"].alignment = Alignment(
             horizontal="center",
-            wrap_text=True
+            vertical="center"
         )
-        cell.border = thin_border
+        sheet.row_dimensions[1].height = 35
 
-    # Scan Data
-    for row in history_data:
+        # Subtitle
+        sheet.merge_cells("A2:O2")
+        sheet["A2"] = "Professional Security Scan History Report"
+        sheet["A2"].font = Font(
+            bold=True,
+            size=12,
+            color=DARK_BLUE
+        )
+        sheet["A2"].alignment = Alignment(
+            horizontal="center"
+        )
 
-        try:
-            results = json.loads(row[5]) if row[5] else []
-        except (json.JSONDecodeError, TypeError):
-            results = []
+        # Report information
+        sheet["A4"] = "Report Generated:"
+        sheet["B4"] = datetime.now().strftime(
+            "%d-%m-%Y %H:%M:%S"
+        )
 
-        result_map = {
-            item.get("name"): item.get("status", "")
-            for item in results
+        sheet["A5"] = "Total Scans:"
+        sheet["B5"] = len(history_data)
+
+        # Risk summary
+        risk_summary = {
+            "LOW": 0,
+            "MEDIUM": 0,
+            "HIGH": 0,
+            "UNKNOWN": 0
         }
 
-        values = list(row[:5]) + [
-            result_map.get(check, "")
-            for check in security_checks
+        parsed_rows = []
+
+        for row in history_data:
+
+            try:
+                row = tuple(row)
+            except TypeError:
+                continue
+
+            if len(row) < 6:
+                continue
+
+            results = parse_results(row[5])
+            parsed_rows.append((row, results))
+
+            risk = str(row[4] or "UNKNOWN").upper()
+
+            if risk in risk_summary:
+                risk_summary[risk] += 1
+            else:
+                risk_summary["UNKNOWN"] += 1
+
+        sheet["A7"] = "RISK SUMMARY"
+        sheet["A7"].font = Font(
+            bold=True,
+            size=13,
+            color=WHITE
+        )
+        sheet["A7"].fill = PatternFill(
+            "solid",
+            fgColor=DARK_BLUE
+        )
+
+        sheet["A8"] = "Risk Level"
+        sheet["B8"] = "Total Scans"
+
+        for cell in sheet[8][:2]:
+            cell.font = Font(bold=True, color=WHITE)
+            cell.fill = PatternFill(
+                "solid",
+                fgColor=DARK_BLUE
+            )
+
+        for risk, count in risk_summary.items():
+            sheet.append([risk, count])
+
+        # Discover security check columns
+        headers = [
+            "Scan ID",
+            "Scan Time",
+            "HTTP Status",
+            "Issues",
+            "Risk Level"
         ]
 
-        sheet.append(values)
+        security_checks = []
 
-        current_row = sheet.max_row
+        for row, results in parsed_rows:
 
-        for cell in sheet[current_row]:
-            cell.border = thin_border
+            for item in results:
+
+                name = item.get("name")
+
+                if name and str(name) not in security_checks:
+                    security_checks.append(str(name))
+
+        headers.extend(security_checks)
+
+        # Detailed history heading
+        last_column = max(len(headers), 1)
+
+        sheet.merge_cells(
+            start_row=12,
+            start_column=1,
+            end_row=12,
+            end_column=last_column
+        )
+
+        sheet.cell(
+            row=12,
+            column=1,
+            value="DETAILED SCAN HISTORY"
+        )
+
+        sheet.cell(row=12, column=1).font = Font(
+            bold=True,
+            size=13,
+            color=WHITE
+        )
+        sheet.cell(row=12, column=1).fill = PatternFill(
+            "solid",
+            fgColor=DARK_BLUE
+        )
+
+        # Header row
+        header_row = 13
+
+        for column, header in enumerate(headers, start=1):
+
+            cell = sheet.cell(
+                row=header_row,
+                column=column,
+                value=safe_cell_value(header)
+            )
+
+            cell.font = Font(
+                bold=True,
+                color=WHITE
+            )
+            cell.fill = PatternFill(
+                "solid",
+                fgColor=DARK_BLUE
+            )
             cell.alignment = Alignment(
-                horizontal="center"
+                horizontal="center",
+                vertical="center",
+                wrap_text=True
             )
+            cell.border = thin_border
 
-        # Risk Level Formatting
-        risk_cell = sheet.cell(
-            row=current_row,
-            column=5
-        )
+        # Scan data
+        for row, results in parsed_rows:
 
-        if risk_cell.value == "HIGH":
-            risk_cell.fill = PatternFill(
-                "solid", fgColor="F4CCCC"
-            )
-        elif risk_cell.value == "MEDIUM":
-            risk_cell.fill = PatternFill(
-                "solid", fgColor="FFF2CC"
-            )
-        elif risk_cell.value == "LOW":
-            risk_cell.fill = PatternFill(
-                "solid", fgColor="D9EAD3"
-            )
+            result_map = {
+                str(item.get("name")): str(
+                    item.get("status", "")
+                ).upper()
+                for item in results
+                if item.get("name")
+            }
 
-        # Security Status Formatting
-        for col in range(6, len(headers) + 1):
-            status_cell = sheet.cell(
+            values = [
+                safe_cell_value(value)
+                for value in row[:5]
+            ]
+
+            values.extend([
+                safe_cell_value(result_map.get(check, ""))
+                for check in security_checks
+            ])
+
+            sheet.append(values)
+
+            current_row = sheet.max_row
+
+            for cell in sheet[current_row]:
+                cell.border = thin_border
+                cell.alignment = Alignment(
+                    horizontal="center",
+                    vertical="center",
+                    wrap_text=True
+                )
+
+            # Risk formatting
+            risk_cell = sheet.cell(
                 row=current_row,
-                column=col
+                column=5
             )
 
-            if status_cell.value == "WARNING":
-                status_cell.fill = PatternFill(
-                    "solid", fgColor="F4CCCC"
-                )
-            elif status_cell.value == "INFO":
-                status_cell.fill = PatternFill(
-                    "solid", fgColor="D9EAF7"
-                )
-            elif status_cell.value == "PASS":
-                status_cell.fill = PatternFill(
-                    "solid", fgColor="D9EAD3"
-                )
-    # Automatic Column Width
-    for column in sheet.columns:
-        max_length = 0
-        column_letter = get_column_letter(
-            column[0].column
-        )
+            risk = str(risk_cell.value or "").upper()
 
-        for cell in column:
-            if cell.value is not None:
-                max_length = max(
-                    max_length,
-                    len(str(cell.value))
+            risk_colors = {
+                "HIGH": "F4CCCC",
+                "MEDIUM": "FFF2CC",
+                "LOW": "D9EAD3"
+            }
+
+            if risk in risk_colors:
+                risk_cell.fill = PatternFill(
+                    "solid",
+                    fgColor=risk_colors[risk]
                 )
 
-        sheet.column_dimensions[column_letter].width = min(
-            max_length + 4, 35
-        )
+            # Security status formatting
+            for column in range(6, len(headers) + 1):
 
-    # Freeze Header
-    sheet.freeze_panes = "A14"
+                status_cell = sheet.cell(
+                    row=current_row,
+                    column=column
+                )
 
-    # Enable Filter
-    sheet.auto_filter.ref = (
-        f"A13:{get_column_letter(len(headers))}{sheet.max_row}"
-    )
+                status_colors = {
+                    "WARNING": "F4CCCC",
+                    "INFO": "D9EAF7",
+                    "PASS": "D9EAD3"
+                }
 
-    # Save Excel File
-    workbook.save(file_path)
+                status = str(
+                    status_cell.value or ""
+                ).upper()
 
-    return file_path
+                if status in status_colors:
+                    status_cell.fill = PatternFill(
+                        "solid",
+                        fgColor=status_colors[status]
+                    )
+
+        # Empty history message
+        if not parsed_rows:
+            sheet.cell(
+                row=14,
+                column=1,
+                value="No scan history available."
+            )
+
+        # Column widths
+        for column in sheet.columns:
+
+            max_length = 0
+            column_letter = get_column_letter(
+                column[0].column
+            )
+
+            for cell in column:
+
+                if cell.value is not None:
+                    max_length = max(
+                        max_length,
+                        len(str(cell.value))
+                    )
+
+            sheet.column_dimensions[column_letter].width = min(
+                max(max_length + 4, 14),
+                35
+            )
+
+        # Freeze headers
+        sheet.freeze_panes = "A14"
+
+        # Enable filtering only when records exist
+        if parsed_rows:
+            sheet.auto_filter.ref = (
+                f"A13:{get_column_letter(len(headers))}{sheet.max_row}"
+            )
+
+        # Print settings
+        sheet.sheet_view.showGridLines = False
+        sheet.page_setup.orientation = "landscape"
+        sheet.page_setup.fitToWidth = 1
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+
+        workbook.save(output_path)
+
+        return output_path
+
+    except Exception:
+
+        if generated_temp_file:
+            try:
+                if os.path.exists(output_path):
+                    os.remove(output_path)
+            except OSError:
+                pass
+
+        raise
+
+    finally:
+        if workbook is not None:
+            workbook.close()
+
 
 def generate_individual_excel_report(scan_data):
 
@@ -277,9 +415,4 @@ def generate_individual_excel_report(scan_data):
         json.dumps(scan_data.get("results", []))
     )]
 
-    file_path = os.path.join(
-        "reports",
-        f"Security_Report_Scan_{scan_data.get('id')}.xlsx"
-    )
-
-    return generate_excel_report(history_data, file_path)
+    return generate_excel_report(history_data)

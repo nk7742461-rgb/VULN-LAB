@@ -1,0 +1,311 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Create Account | VULN LAB</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: #080f1e;
+            color: #e2e8f0;
+        }
+
+        .register-container {
+            width: 100%;
+            max-width: 450px;
+            padding: 36px;
+            background: #111c30;
+            border: 1px solid #263750;
+            border-radius: 18px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+        }
+
+        .brand {
+            text-align: center;
+            margin-bottom: 27px;
+        }
+
+        .brand-icon {
+            width: 60px;
+            height: 60px;
+            margin: 0 auto 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 15px;
+            background: #123c59;
+            color: #38bdf8;
+            font-size: 29px;
+        }
+
+        .brand h1 {
+            font-size: 26px;
+            letter-spacing: 2px;
+            color: #f8fafc;
+        }
+
+        .brand h1 span {
+            color: #38bdf8;
+        }
+
+        .brand p {
+            margin-top: 8px;
+            color: #94a3b8;
+            font-size: 13px;
+        }
+
+        .form-title {
+            font-size: 21px;
+            margin-bottom: 8px;
+        }
+
+        .form-description {
+            font-size: 13px;
+            color: #94a3b8;
+            margin-bottom: 23px;
+        }
+
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 13px;
+            font-weight: bold;
+            color: #cbd5e1;
+        }
+
+        input {
+            width: 100%;
+            padding: 12px 14px;
+            background: #0b1425;
+            border: 1px solid #334155;
+            border-radius: 9px;
+            outline: none;
+            color: #f8fafc;
+            font-size: 14px;
+            transition: 0.2s;
+        }
+
+        input:focus {
+            border-color: #38bdf8;
+            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.12);
+        }
+
+        input::placeholder {
+            color: #64748b;
+        }
+
+        .password-hint {
+            margin-top: 7px;
+            color: #64748b;
+            font-size: 11px;
+        }
+
+        .register-button {
+            width: 100%;
+            padding: 14px;
+            margin-top: 8px;
+            background: #0284c7;
+            border: none;
+            border-radius: 9px;
+            color: white;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .register-button:hover {
+            background: #0369a1;
+        }
+
+        .message {
+            padding: 12px;
+            margin-bottom: 17px;
+            border-radius: 8px;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .message.error {
+            background: rgba(239, 68, 68, 0.12);
+            border: 1px solid rgba(239, 68, 68, 0.35);
+            color: #fca5a5;
+        }
+
+        .message.success {
+            background: rgba(34, 197, 94, 0.12);
+            border: 1px solid rgba(34, 197, 94, 0.35);
+            color: #86efac;
+        }
+
+        .login-link {
+            text-align: center;
+            margin-top: 22px;
+            font-size: 13px;
+            color: #94a3b8;
+        }
+
+        .login-link a {
+            color: #38bdf8;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        .login-link a:hover {
+            text-decoration: underline;
+        }
+
+        .security-note {
+            margin-top: 24px;
+            padding-top: 17px;
+            border-top: 1px solid #263750;
+            text-align: center;
+            color: #64748b;
+            font-size: 11px;
+            line-height: 1.6;
+        }
+
+        @media (max-width: 480px) {
+            .register-container {
+                padding: 26px 21px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <main class="register-container">
+
+        <div class="brand">
+            <div class="brand-icon">🛡</div>
+
+            <h1>VULN <span>LAB</span></h1>
+
+            <p>Website Security Assessment Platform</p>
+        </div>
+
+        <h2 class="form-title">Create Your Account</h2>
+
+        <p class="form-description">
+            Register to start managing your website assessments.
+        </p>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <div class="message {{ 'error' if category == 'error' else 'success' }}">
+                    {{ message }}
+                </div>
+            {% endfor %}
+        {% endwith %}
+
+        <form method="POST" action="{{ url_for('register') }}">
+
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="form-group">
+                <label for="username">Username</label>
+
+                <input
+                    type="text"
+                    id="username"
+                    name="username"
+                    placeholder="Choose a username"
+                    minlength="3"
+                    maxlength="30"
+                    pattern="[A-Za-z0-9_]+"
+                    autocomplete="username"
+                    required
+                >
+                <p class="password-hint">
+                    Use 3–30 letters, numbers or underscores.
+                </p>
+            </div>
+
+            <div class="form-group">
+                <label for="email">Email Address</label>
+
+                <input
+                    type="email"
+                    id="email"
+                    name="email"
+                    placeholder="Enter your email"
+                    maxlength="254"
+                    autocomplete="email"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password</label>
+
+                <input
+                    type="password"
+                    id="password"
+                    name="password"
+                    placeholder="Create a password"
+                    minlength="12"
+                    maxlength="128"
+                    autocomplete="new-password"
+                    required
+                >
+
+                <p class="password-hint">
+                    Minimum 12 characters recommended.
+                </p>
+            </div>
+
+            <div class="form-group">
+                <label for="confirm_password">Confirm Password</label>
+
+                <input
+                    type="password"
+                    id="confirm_password"
+                    name="confirm_password"
+                    placeholder="Enter password again"
+                    minlength="12"
+                    maxlength="128"
+                    autocomplete="new-password"
+                    required
+                >
+            </div>
+
+            <button type="submit" class="register-button">
+                Create Account →
+            </button>
+
+        </form>
+
+        <div class="login-link">
+            Already have an account?
+            <a href="{{ url_for('login') }}">Sign In</a>
+        </div>
+
+        <div class="security-note">
+            🛡 Secure Password Hashing<br>
+            VULN LAB · Website Security Assessment
+        </div>
+
+    </main>
+
+</body>
+</html>

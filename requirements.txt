@@ -5,3 +5,4 @@ requests
 reportlab
 openpyxl
 gunicorn
+Werkzeug>=3.1,<4

@@ -1062,6 +1062,131 @@
 
         </section>
 
+
+        <!-- WEBSITE MANAGEMENT -->
+        <div class="section-heading" id="websites">
+            <div>
+                <h2>Website Management</h2>
+                <p>Manage websites registered in your account.</p>
+            </div>
+            <span class="section-tag">MY WEBSITES</span>
+        </div>
+
+        <section class="content-card" style="
+            background:var(--card);
+            border:1px solid var(--border);
+            border-radius:14px;
+            padding:24px;
+            margin-bottom:24px;
+        ">
+            <h3 style="margin-bottom:8px;">Add a Website</h3>
+            <p style="color:var(--muted);font-size:13px;margin-bottom:18px;">
+                Register a website you own or are authorized to assess.
+                Adding a website does not start a scan.
+            </p>
+
+            <form action="{{ url_for('add_website_route') }}" method="POST"
+                  style="display:grid;gap:12px;max-width:650px;">
+
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <label for="website-name">Website Name</label>
+                <input id="website-name" name="name" type="text"
+                       maxlength="120" required
+                       placeholder="My Website"
+                       style="padding:12px;border-radius:8px;border:1px solid var(--border);background:#0b1729;color:var(--text);">
+
+                <label for="website-url">Website URL</label>
+                <input id="website-url" name="url" type="url"
+                       maxlength="2048" required
+                       placeholder="https://example.com"
+                       style="padding:12px;border-radius:8px;border:1px solid var(--border);background:#0b1729;color:var(--text);">
+
+                <button type="submit" class="btn btn-primary">
+                    + Add Website
+                </button>
+            </form>
+        </section>
+
+        <section class="content-card" style="
+            background:var(--card);
+            border:1px solid var(--border);
+            border-radius:14px;
+            padding:24px;
+            margin-bottom:24px;
+        ">
+            <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:18px;">
+                <h3>Registered Websites</h3>
+                <span class="section-tag">{{ websites|length }} TOTAL</span>
+            </div>
+
+            {% if websites %}
+                <div style="display:grid;gap:12px;">
+                    {% for website in websites %}
+                        <div style="
+                            padding:15px;
+                            border:1px solid var(--border);
+                            border-radius:10px;
+                            background:#0b1729;
+                            overflow-wrap:anywhere;
+                        ">
+                            <strong>{{ website.name }}</strong>
+                            <p style="color:var(--blue);font-size:13px;margin-top:7px;">
+                                {{ website.url }}
+                            </p>
+                            <small style="color:var(--muted);">
+                                Website ID: {{ website.id }}
+                            </small>
+
+                            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:16px;">
+
+                                <form action="{{ url_for('edit_website_route', website_id=website.id) }}"
+                                      method="POST"
+                                      style="display:grid;gap:8px;">
+
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                                    <label>Update Website Name</label>
+                                    <input type="text" name="name"
+                                           value="{{ website.name }}"
+                                           maxlength="120" required
+                                           style="padding:10px;border-radius:8px;border:1px solid var(--border);background:#0b1729;color:var(--text);">
+
+                                    <label>Update Website URL</label>
+                                    <input type="url" name="url"
+                                           value="{{ website.url }}"
+                                           maxlength="2048" required
+                                           style="padding:10px;border-radius:8px;border:1px solid var(--border);background:#0b1729;color:var(--text);">
+
+                                    <button type="submit" class="btn btn-primary">
+                                        Save Changes
+                                    </button>
+                                </form>
+
+                                <form action="{{ url_for('delete_website_route', website_id=website.id) }}"
+                                      method="POST"
+                                      onsubmit="return confirm('Delete this website from your account? Existing scan history will be preserved.');"
+                                      style="display:flex;align-items:flex-end;">
+
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                                    <button type="submit"
+                                            class="btn"
+                                            style="background:#7f1d1d;color:white;border:1px solid #991b1b;padding:10px 16px;border-radius:8px;">
+                                        Delete Website
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p style="color:var(--muted);font-size:13px;">
+                    No websites registered yet. Add your first website above.
+                </p>
+            {% endif %}
+        </section>
+
         <!-- SECURITY SCAN -->
         <div class="section-heading" id="assessment">
             <div>
@@ -1097,6 +1222,7 @@
             </div>
 
             <form action="/scan" method="POST" id="scanForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                 <button type="submit" class="btn btn-primary scan-button" id="scanButton">
                     ▶ &nbsp; Start Security Assessment

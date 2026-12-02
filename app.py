@@ -1,45 +1,222 @@
 
 import csv
 import io
+import ipaddress
 import json
 import logging
+import os
+import re
+import secrets
+import sqlite3
 
-from datetime import datetime
+from datetime import timedelta
+from urllib.parse import urlsplit
+from functools import wraps
 
-from flask import Flask, make_response, render_template, send_file
-from scanner import run_security_assessment
-from report_generator import generate_pdf_report
-from excel_report import (
-    generate_excel_report,
-    generate_individual_excel_report
+from flask import (
+    Flask,
+    abort,
+    flash,
+    g,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for
 )
+
+from flask_wtf.csrf import CSRFProtect, CSRFError
+
+from werkzeug.security import check_password_hash
+
 from database import (
     init_db,
-    save_scan,
+    create_user,
+    get_user_by_email,
+    get_user_by_id,
+    verify_user_password,
+    add_website,
+    get_user_websites,
+    get_website_by_id,
+    update_website,
+    delete_website,
     get_scan_history,
     get_scan_statistics,
     export_scan_history,
     get_scan_by_id
 )
 
+from report_generator import generate_pdf_report
+
+from excel_report import (
+    generate_excel_report,
+    generate_individual_excel_report
+)
+
+from datetime import datetime
+
+
+# --------------------------------------------------
+# APPLICATION CONFIGURATION
+# --------------------------------------------------
 
 app = Flask(__name__)
 
+APP_ENV = os.environ.get("APP_ENV", "development").lower()
+
+SECRET_KEY = os.environ.get("SECRET_KEY")
+
+if not SECRET_KEY:
+    if APP_ENV == "production":
+        raise RuntimeError(
+            "SECRET_KEY environment variable is required in production."
+        )
+
+    # Development-only key. Sessions will reset after restarting the app.
+    SECRET_KEY = secrets.token_hex(32)
+    logging.warning(
+        "Using temporary development SECRET_KEY. "
+        "Set a persistent SECRET_KEY before deployment."
+    )
+
+app.config.update(
+    SECRET_KEY=SECRET_KEY,
+
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=(APP_ENV == "production"),
+    SESSION_COOKIE_SAMESITE="Lax",
+
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=1),
+
+    MAX_CONTENT_LENGTH=1024 * 1024
+)
+
+# Enable CSRF protection on all POST requests.
+csrf = CSRFProtect(app)
+
 logging.basicConfig(level=logging.ERROR)
 
-# Initialize SQLite Database
+# Initialize database.
 init_db()
 
-# Total scan counter
-total_scans = 0
-latest_assessment = None
 
+# --------------------------------------------------
+# WEBSITE URL VALIDATION
+# --------------------------------------------------
+
+def validate_website_url(value):
+    """Validate URL syntax without making any network requests."""
+
+    if not isinstance(value, str):
+        raise ValueError("Website URL must be text.")
+
+    value = value.strip()
+
+    if not value or len(value) > 2048:
+        raise ValueError("Website URL is empty or too long.")
+
+    if any(ord(char) <= 32 or ord(char) == 127 for char in value):
+        raise ValueError("Website URL contains invalid whitespace.")
+
+    if "\\" in value:
+        raise ValueError("Backslashes are not allowed in website URLs.")
+
+    try:
+        parsed = urlsplit(value)
+        scheme = parsed.scheme.lower()
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        raise ValueError("Website URL is malformed.")
+
+    if scheme not in ("http", "https"):
+        raise ValueError("Only HTTP and HTTPS URLs are allowed.")
+
+    if not hostname:
+        raise ValueError("Website URL must contain a hostname.")
+
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("URLs containing login credentials are not allowed.")
+
+    expected_port = 80 if scheme == "http" else 443
+
+    if port is not None and port != expected_port:
+        raise ValueError("Only standard HTTP and HTTPS ports are allowed.")
+
+    hostname = hostname.rstrip(".").lower()
+
+    if not hostname or hostname == "localhost":
+        raise ValueError("Localhost addresses are not allowed.")
+
+    blocked_suffixes = (
+        ".localhost",
+        ".local",
+        ".internal",
+        ".test",
+        ".invalid",
+        ".example"
+    )
+
+    if hostname.endswith(blocked_suffixes):
+        raise ValueError("Local or reserved hostnames are not allowed.")
+
+    # Reject non-public IP addresses.
+    try:
+        address = ipaddress.ip_address(hostname)
+
+        if not address.is_global:
+            raise ValueError("Private or non-public IP addresses are not allowed.")
+
+    except ValueError as error:
+        if "Private or non-public" in str(error):
+            raise
+
+        # Not an IP address: validate it as a domain name.
+        try:
+            ascii_hostname = hostname.encode("idna").decode("ascii")
+        except UnicodeError:
+            raise ValueError("Website hostname is invalid.")
+
+        if len(ascii_hostname) > 253:
+            raise ValueError("Website hostname is too long.")
+
+        labels = ascii_hostname.split(".")
+
+        if len(labels) < 2:
+            raise ValueError("A public domain name is required.")
+
+        label_pattern = re.compile(
+            r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+        )
+
+        if not all(label_pattern.fullmatch(label) for label in labels):
+            raise ValueError("Website hostname is invalid.")
+
+        if not any(char.isalpha() for char in labels[-1]):
+            raise ValueError("Website domain suffix is invalid.")
+
+    return value
+
+
+# --------------------------------------------------
+# ERROR RESPONSE
+# --------------------------------------------------
 
 def error_response(message, status_code):
-    return f"""
-    <html>
+
+    from markupsafe import escape
+
+    safe_message = escape(message)
+
+    html = f"""
+    <!DOCTYPE html>
+    <html lang="en">
     <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>VULN LAB - Error</title>
+
         <style>
             body {{
                 background: #0b1120;
@@ -48,126 +225,486 @@ def error_response(message, status_code):
                 text-align: center;
                 padding: 100px 20px;
             }}
-            h1 {{ color: #f87171; }}
+
+            h1 {{
+                color: #f87171;
+            }}
+
             a {{
                 color: #38bdf8;
                 text-decoration: none;
             }}
         </style>
     </head>
+
     <body>
         <h1>{status_code} - Error</h1>
-        <p>{message}</p>
-        <a href="/dashboard">Back to Dashboard</a>
+        <p>{safe_message}</p>
+        <a href="/">Back to Home</a>
     </body>
     </html>
-    """, status_code
+    """
+
+    return html, status_code
 
 
-# Home Route
+# --------------------------------------------------
+# AUTHENTICATION DECORATOR
+# --------------------------------------------------
+
+def login_required(view_function):
+
+    @wraps(view_function)
+    def wrapped_view(*args, **kwargs):
+
+        user_id = session.get("user_id")
+
+        if not user_id:
+            flash("Please sign in to continue.", "error")
+            return redirect(url_for("login"))
+
+        user = get_user_by_id(user_id)
+
+        if not user or not user.get("is_active"):
+            session.clear()
+            flash("Your session is no longer valid. Please sign in again.", "error")
+            return redirect(url_for("login"))
+
+        g.current_user = user
+
+        return view_function(*args, **kwargs)
+
+    return wrapped_view
+
+
+# --------------------------------------------------
+# HOME
+# --------------------------------------------------
+
 @app.route("/")
 def home():
 
-    response = make_response("""
-    <h1>Vulnerability Assessment Lab</h1>
-    <p>My First Cybersecurity Project</p>
-    <a href="/dashboard">Open Dashboard</a>
-    """)
+    if session.get("user_id"):
+        return redirect(url_for("dashboard"))
 
-    response.set_cookie("lab_session", "demo-session")
+    return """
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>VULN LAB</title>
 
-    return response
+        <style>
+            body {
+                background: #080f1e;
+                color: #e2e8f0;
+                font-family: Arial, sans-serif;
+                text-align: center;
+                padding: 100px 20px;
+            }
+
+            h1 {
+                font-size: 38px;
+            }
+
+            span {
+                color: #38bdf8;
+            }
+
+            a {
+                display: inline-block;
+                margin: 12px;
+                padding: 13px 24px;
+                border-radius: 8px;
+                background: #0284c7;
+                color: white;
+                text-decoration: none;
+            }
+        </style>
+    </head>
+
+    <body>
+        <h1>VULN <span>LAB</span></h1>
+        <p>Website Security Assessment Platform</p>
+
+        <a href="/login">Sign In</a>
+        <a href="/register">Create Account</a>
+        <a href="/about">About</a>
+    </body>
+    </html>
+    """
 
 
-# About Route
+# --------------------------------------------------
+# ABOUT
+# --------------------------------------------------
+
 @app.route("/about")
 def about():
-    return "<h2>About My Security Lab</h2>"
+
+    return """
+    <h2>About VULN LAB</h2>
+    <p>
+        VULN LAB is a learning-focused website security
+        assessment platform.
+    </p>
+    <p>
+        Security assessments are intended only for websites
+        owned by the user or assessed with explicit permission.
+    </p>
+    <a href="/">Home</a>
+    """
 
 
-# Dashboard Route
+# --------------------------------------------------
+# REGISTRATION
+# --------------------------------------------------
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+
+    if session.get("user_id"):
+        return redirect(url_for("dashboard"))
+
+    if request.method == "POST":
+
+        username = request.form.get("username", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        # Username validation.
+        if not re.fullmatch(r"[A-Za-z0-9_]{3,30}", username):
+            flash(
+                "Username must contain 3-30 letters, numbers or underscores.",
+                "error"
+            )
+            return render_template("register.html")
+
+        # Email validation.
+        if (
+            len(email) > 254
+            or not re.fullmatch(
+                r"[^@\s]+@[^@\s]+\.[^@\s]+",
+                email
+            )
+        ):
+            flash("Please enter a valid email address.", "error")
+            return render_template("register.html")
+
+        # Password validation.
+        if len(password) < 12 or len(password) > 128:
+            flash(
+                "Password must contain between 12 and 128 characters.",
+                "error"
+            )
+            return render_template("register.html")
+
+        if password != confirm_password:
+            flash("Passwords do not match.", "error")
+            return render_template("register.html")
+
+        try:
+
+            create_user(
+                username,
+                email,
+                password
+            )
+
+            flash(
+                "Account created successfully. You can now sign in.",
+                "success"
+            )
+
+            return redirect(url_for("login"))
+
+        except sqlite3.IntegrityError:
+
+            flash(
+                "That username or email address is already registered.",
+                "error"
+            )
+
+            return render_template("register.html")
+
+        except Exception:
+
+            logging.exception("Registration error")
+
+            flash(
+                "Unable to create your account. Please try again.",
+                "error"
+            )
+
+            return render_template("register.html")
+
+    return render_template("register.html")
+
+
+# --------------------------------------------------
+# LOGIN
+# --------------------------------------------------
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+
+    if session.get("user_id"):
+        return redirect(url_for("dashboard"))
+
+    if request.method == "POST":
+
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+
+        if not email or not password:
+            flash("Please enter your email and password.", "error")
+            return render_template("login.html")
+
+        try:
+
+            user = verify_user_password(email, password)
+
+            if user is None:
+                flash(
+                    "Invalid email or password.",
+                    "error"
+                )
+                return render_template("login.html")
+
+            # Start a fresh authenticated session.
+            session.clear()
+
+            session["user_id"] = user["id"]
+            session.permanent = True
+
+            flash(
+                "Welcome back! You are now signed in.",
+                "success"
+            )
+
+            return redirect(url_for("dashboard"))
+
+        except Exception:
+
+            logging.exception("Login error")
+
+            flash(
+                "Unable to sign in right now. Please try again.",
+                "error"
+            )
+
+            return render_template("login.html")
+
+    return render_template("login.html")
+
+
+# --------------------------------------------------
+# LOGOUT
+# --------------------------------------------------
+
+@app.route("/logout", methods=["POST"])
+@login_required
+def logout():
+
+    session.clear()
+
+    flash(
+        "You have been signed out successfully.",
+        "success"
+    )
+
+    return redirect(url_for("login"))
+
+
+# --------------------------------------------------
+# WEBSITE MANAGEMENT
+# --------------------------------------------------
+
+@app.route("/websites/add", methods=["POST"])
+@login_required
+def add_website_route():
+
+    name = request.form.get("name", "").strip()
+    url = request.form.get("url", "").strip()
+
+    try:
+        validated_url = validate_website_url(url)
+
+        add_website(
+            g.current_user["id"],
+            name,
+            validated_url
+        )
+
+        flash("Website added successfully.", "success")
+
+    except ValueError as error:
+        flash(str(error), "error")
+
+    except sqlite3.IntegrityError:
+        flash("This website URL is already registered in your account.", "error")
+
+    except Exception:
+        logging.exception("Add website error")
+        flash("Unable to add this website. Please try again.", "error")
+
+    return redirect(url_for("dashboard"))
+
+
+# DASHBOARD
+# --------------------------------------------------
+
+
+@app.route("/websites/<int:website_id>/edit", methods=["POST"])
+@login_required
+def edit_website_route(website_id):
+    user_id = g.current_user["id"]
+
+    website = get_website_by_id(website_id, user_id)
+    if website is None:
+        flash("Website not found in your account.", "error")
+        return redirect(url_for("dashboard"))
+
+    name = request.form.get("name", "").strip()
+    url = request.form.get("url", "").strip()
+
+    try:
+        validated_url = validate_website_url(url)
+        updated = update_website(
+            website_id,
+            user_id,
+            name,
+            validated_url
+        )
+
+        if updated:
+            flash("Website updated successfully.", "success")
+        else:
+            flash("Website could not be updated.", "error")
+
+    except ValueError as error:
+        flash(str(error), "error")
+    except sqlite3.IntegrityError:
+        flash("This URL is already registered in your account.", "error")
+    except Exception:
+        logging.exception("Edit website error")
+        flash("Unable to update this website. Please try again.", "error")
+
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/websites/<int:website_id>/delete", methods=["POST"])
+@login_required
+def delete_website_route(website_id):
+    user_id = g.current_user["id"]
+
+    website = get_website_by_id(website_id, user_id)
+    if website is None:
+        flash("Website not found in your account.", "error")
+        return redirect(url_for("dashboard"))
+
+    try:
+        deleted = delete_website(website_id, user_id)
+
+        if deleted:
+            flash(
+                "Website deleted. Existing scan history has been preserved.",
+                "success"
+            )
+        else:
+            flash("Website could not be deleted.", "error")
+
+    except Exception:
+        logging.exception("Delete website error")
+        flash("Unable to delete this website. Please try again.", "error")
+
+    return redirect(url_for("dashboard"))
+
+
 @app.route("/dashboard")
+@login_required
 def dashboard():
 
     try:
 
-        statistics = get_scan_statistics()
+        user_id = g.current_user["id"]
+
+        statistics = get_scan_statistics(user_id)
+        websites = get_user_websites(user_id)
 
         return render_template(
             "dashboard.html",
+
             total_scans=statistics["total_scans"],
             total_issues=statistics["total_issues"],
             risk_counts=statistics["risk_counts"],
-            assessment=None
+            websites=websites,
+
+            assessment=None,
+
+            current_user=g.current_user
         )
 
     except Exception:
+
         logging.exception("Dashboard error")
 
         return error_response(
-            "Unable to load dashboard. Please try again.",
+            "Unable to load your dashboard.",
             500
         )
 
 
-# Security Scan Route
+# --------------------------------------------------
+# SECURITY SCAN
+# --------------------------------------------------
+
 @app.route("/scan", methods=["POST"])
+@login_required
 def scan():
 
-    global total_scans, latest_assessment
+    # Scanning remains disabled until the new scanner has
+    # URL, DNS, private-IP and redirect protections.
 
-    try:
+    flash(
+        "Scanning is temporarily disabled during the Phase 2 security upgrade.",
+        "error"
+    )
 
-        assessment = run_security_assessment()
-
-        latest_assessment = assessment
-
-        if assessment.get("success"):
-
-            save_scan(assessment)
-            total_scans += 1
-
-        statistics = get_scan_statistics()
-
-        print("DASHBOARD RISK:", assessment.get("risk_level"))
-
-        return render_template(
-            "dashboard.html",
-            assessment=assessment,
-            total_scans=statistics["total_scans"],
-            total_issues=statistics["total_issues"],
-            risk_counts=statistics["risk_counts"]
-        )
-
-    except Exception:
-
-        logging.exception("Security scan error")
-
-        return error_response(
-            "Security assessment could not be completed. Please check the Flask console and try again.",
-            500
-        )
+    return redirect(url_for("dashboard")), 503
 
 
-# Download Latest PDF Report
+# --------------------------------------------------
+# DOWNLOAD LATEST USER PDF REPORT
+# --------------------------------------------------
+
 @app.route("/download-report")
+@login_required
 def download_report():
 
     try:
 
-        if latest_assessment is None:
+        user_id = g.current_user["id"]
+
+        latest_scan_id = session.get("latest_scan_id")
+
+        if not latest_scan_id:
             return error_response(
-                "Please run a security scan first.",
-                400
+                "No recent scan report is available.",
+                404
             )
 
-        if not latest_assessment.get("success"):
+        scan = get_scan_by_id(latest_scan_id, user_id)
+
+        if scan is None:
             return error_response(
-                "No successful assessment available.",
-                400
+                "Scan record not found.",
+                404
             )
 
-        file_path = generate_pdf_report(latest_assessment)
+        file_path = generate_pdf_report(scan)
 
         return send_file(
             file_path,
@@ -184,17 +721,24 @@ def download_report():
         )
 
 
-# Scan History Route
+# --------------------------------------------------
+# USER SCAN HISTORY
+# --------------------------------------------------
+
 @app.route("/history")
+@login_required
 def history():
 
     try:
 
-        history_data = get_scan_history()
+        user_id = g.current_user["id"]
+
+        history_data = get_scan_history(user_id)
 
         return render_template(
             "history.html",
-            history=history_data
+            history=history_data,
+            current_user=g.current_user
         )
 
     except Exception:
@@ -202,31 +746,38 @@ def history():
         logging.exception("Scan history error")
 
         return error_response(
-            "Unable to load scan history.",
+            "Unable to load your scan history.",
             500
         )
 
 
-# Individual Scan Details
+# --------------------------------------------------
+# INDIVIDUAL SCAN DETAILS
+# --------------------------------------------------
+
 @app.route("/scan-details/<int:scan_id>")
+@login_required
 def scan_details(scan_id):
 
     try:
 
-        scan = get_scan_by_id(scan_id)
+        user_id = g.current_user["id"]
+
+        scan = get_scan_by_id(scan_id, user_id)
 
         if scan is None:
-            return error_response(
-                "Scan record not found.",
-                404
-            )
+            abort(404)
 
         return render_template(
             "scan_details.html",
-            scan=scan
+            scan=scan,
+            current_user=g.current_user
         )
 
-    except Exception:
+    except Exception as error:
+
+        if error.__class__.__name__ == "NotFound":
+            raise
 
         logging.exception("Scan details error")
 
@@ -236,19 +787,22 @@ def scan_details(scan_id):
         )
 
 
-# Download Individual Scan PDF
+# --------------------------------------------------
+# INDIVIDUAL PDF REPORT
+# --------------------------------------------------
+
 @app.route("/download-scan-report/<int:scan_id>")
+@login_required
 def download_scan_report(scan_id):
 
     try:
 
-        scan = get_scan_by_id(scan_id)
+        user_id = g.current_user["id"]
+
+        scan = get_scan_by_id(scan_id, user_id)
 
         if scan is None:
-            return error_response(
-                "Scan record not found.",
-                404
-            )
+            abort(404)
 
         file_path = generate_pdf_report(scan)
 
@@ -258,7 +812,10 @@ def download_scan_report(scan_id):
             download_name=f"Security_Report_Scan_{scan_id}.pdf"
         )
 
-    except Exception:
+    except Exception as error:
+
+        if error.__class__.__name__ == "NotFound":
+            raise
 
         logging.exception("Individual PDF report error")
 
@@ -268,18 +825,23 @@ def download_scan_report(scan_id):
         )
 
 
-# Export Scan History to CSV
+# --------------------------------------------------
+# EXPORT USER SCAN HISTORY TO CSV
+# --------------------------------------------------
+
 @app.route("/export-csv")
+@login_required
 def export_csv():
 
     try:
 
-        history_data = export_scan_history()
+        user_id = g.current_user["id"]
+
+        history_data = export_scan_history(user_id)
 
         output = io.StringIO()
         writer = csv.writer(output)
 
-        # Collect unique security check names
         security_checks = []
 
         for row in history_data:
@@ -303,9 +865,8 @@ def export_csv():
                 if check_name and check_name not in security_checks:
                     security_checks.append(check_name)
 
-        # CSV Report Title
         writer.writerow(["VULNERABILITY ASSESSMENT LAB"])
-        writer.writerow(["Scan History Report"])
+        writer.writerow(["User Scan History Report"])
 
         writer.writerow([
             "Report Generated:",
@@ -319,7 +880,6 @@ def export_csv():
 
         writer.writerow([])
 
-        # Risk Summary
         risk_summary = {
             "LOW": 0,
             "MEDIUM": 0,
@@ -342,7 +902,6 @@ def export_csv():
 
         writer.writerow([])
 
-        # CSV Header
         writer.writerow([
             "Scan ID",
             "Scan Time",
@@ -351,7 +910,6 @@ def export_csv():
             "Risk Level"
         ] + security_checks)
 
-        # CSV Data
         for row in history_data:
 
             try:
@@ -393,18 +951,24 @@ def export_csv():
         logging.exception("CSV export error")
 
         return error_response(
-            "Unable to export CSV report.",
+            "Unable to export your CSV report.",
             500
         )
 
 
-# Export Scan History to Excel
+# --------------------------------------------------
+# EXPORT USER SCAN HISTORY TO EXCEL
+# --------------------------------------------------
+
 @app.route("/export-excel")
+@login_required
 def export_excel():
 
     try:
 
-        history_data = export_scan_history()
+        user_id = g.current_user["id"]
+
+        history_data = export_scan_history(user_id)
 
         file_path = generate_excel_report(history_data)
 
@@ -419,24 +983,27 @@ def export_excel():
         logging.exception("Excel export error")
 
         return error_response(
-            "Unable to generate Excel report.",
+            "Unable to generate your Excel report.",
             500
         )
 
 
-# Download Individual Scan Excel
+# --------------------------------------------------
+# INDIVIDUAL EXCEL REPORT
+# --------------------------------------------------
+
 @app.route("/download-scan-excel/<int:scan_id>")
+@login_required
 def download_scan_excel(scan_id):
 
     try:
 
-        scan = get_scan_by_id(scan_id)
+        user_id = g.current_user["id"]
+
+        scan = get_scan_by_id(scan_id, user_id)
 
         if scan is None:
-            return error_response(
-                "Scan record not found.",
-                404
-            )
+            abort(404)
 
         file_path = generate_individual_excel_report(scan)
 
@@ -446,17 +1013,36 @@ def download_scan_excel(scan_id):
             download_name=f"Security_Report_Scan_{scan_id}.xlsx"
         )
 
-    except Exception:
+    except Exception as error:
+
+        if error.__class__.__name__ == "NotFound":
+            raise
 
         logging.exception("Individual Excel report error")
 
         return error_response(
-            "Unable to generate individual Excel report.",
+            "Unable to generate your individual Excel report.",
             500
         )
 
 
-# 404 Error Handler
+# --------------------------------------------------
+# CSRF ERROR HANDLER
+# --------------------------------------------------
+
+@app.errorhandler(CSRFError)
+def handle_csrf_error(error):
+
+    return error_response(
+        "Your form session expired or the security token is invalid. Please reload the page and try again.",
+        400
+    )
+
+
+# --------------------------------------------------
+# 404 ERROR HANDLER
+# --------------------------------------------------
+
 @app.errorhandler(404)
 def page_not_found(error):
 
@@ -466,15 +1052,24 @@ def page_not_found(error):
     )
 
 
-# 500 Error Handler
+# --------------------------------------------------
+# 500 ERROR HANDLER
+# --------------------------------------------------
+
 @app.errorhandler(500)
 def internal_server_error(error):
+
+    logging.exception("Internal server error")
 
     return error_response(
         "Something went wrong on the server.",
         500
     )
 
+
+# --------------------------------------------------
+# APPLICATION START
+# --------------------------------------------------
 
 if __name__ == "__main__":
 

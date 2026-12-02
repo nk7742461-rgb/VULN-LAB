@@ -12,3 +12,7 @@ reports/*.csv
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local backup files (never commit)
+*.backup
+*_backup
