@@ -848,6 +848,11 @@ def scan():
                 if isinstance(assessment, dict)
                 else "The assessment could not be completed."
             )
+            logging.warning(
+                "Security assessment failed for website_id=%s: %s",
+                website_id,
+                message
+            )
             flash(str(message), "error")
             return redirect(url_for("dashboard"))
 

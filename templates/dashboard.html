@@ -913,6 +913,25 @@
     <!-- MAIN -->
     <main class="main">
 
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div style="display:grid;gap:10px;margin-bottom:20px;">
+                    {% for category, message in messages %}
+                        <div role="alert" style="
+                            padding:14px 17px;
+                            border-radius:9px;
+                            border:1px solid {{ '#166534' if category == 'success' else '#991b1b' }};
+                            background:{{ 'rgba(22,163,74,0.13)' if category == 'success' else 'rgba(220,38,38,0.13)' }};
+                            color:{{ '#86efac' if category == 'success' else '#fca5a5' }};
+                            line-height:1.6;
+                        ">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
         <div class="topbar">
             <div class="breadcrumb">
                 Workspace / <strong>Dashboard</strong>
@@ -1144,7 +1163,7 @@
                                 Website ID: {{ website.id }}
                             </small>
 
-                            <form action="{{ url_for('scan') }}" method="POST"
+                            <form action="{{ url_for('scan') }}" method="POST" class="scan-form"
                                   style="display:grid;gap:10px;margin-top:14px;">
 
                                 <input type="hidden" name="csrf_token"
@@ -1161,7 +1180,7 @@
                                     </span>
                                 </label>
 
-                                <button type="submit" class="btn btn-primary">
+                                <button type="submit" class="btn btn-primary scan-submit-button">
                                     Start Assessment
                                 </button>
                             </form>
@@ -1601,17 +1620,23 @@
 </div>
 
 <script>
-    const scanForm = document.getElementById("scanForm");
-    const scanButton = document.getElementById("scanButton");
+    const scanForms = document.querySelectorAll(".scan-form");
     const scanWait = document.getElementById("scanWait");
 
-    if (scanForm) {
+    scanForms.forEach(function (scanForm) {
         scanForm.addEventListener("submit", function () {
-            scanButton.disabled = true;
-            scanButton.textContent = "Submitting Assessment...";
-            scanWait.classList.add("active");
+            const scanButton = scanForm.querySelector(".scan-submit-button");
+
+            if (scanButton) {
+                scanButton.disabled = true;
+                scanButton.textContent = "Submitting Assessment...";
+            }
+
+            if (scanWait) {
+                scanWait.classList.add("active");
+            }
         });
-    }
+    });
 </script>
 
 </body>
