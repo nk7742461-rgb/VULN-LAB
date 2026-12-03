@@ -105,7 +105,7 @@ app.config.update(
     SESSION_COOKIE_SECURE=(APP_ENV == "production"),
     SESSION_COOKIE_SAMESITE="Lax",
 
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=1),
+    PERMANENT_SESSION_LIFETIME=timedelta(days=7),
 
     MAX_CONTENT_LENGTH=1024 * 1024
 )
