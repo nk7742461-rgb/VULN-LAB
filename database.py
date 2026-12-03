@@ -87,6 +87,23 @@ def init_db():
         """)
 
         connection.execute("""
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                expires_at TEXT NOT NULL,
+                used_at TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_password_reset_user
+            ON password_reset_tokens(user_id)
+        """)
+
+        connection.execute("""
             CREATE TABLE IF NOT EXISTS websites (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL,
@@ -157,6 +174,90 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_websites_user
             ON websites(user_id)
         """)
+
+
+
+def create_password_reset_token(user_id, token_hash, expires_at):
+    user_id = _require_user_id(user_id)
+
+    if not isinstance(token_hash, str) or len(token_hash) != 64:
+        raise ValueError("Invalid reset token hash.")
+
+    if not isinstance(expires_at, str):
+        raise ValueError("Invalid token expiry.")
+
+    with get_connection() as connection:
+        connection.execute("""
+            DELETE FROM password_reset_tokens
+            WHERE user_id = ? AND used_at IS NULL
+        """, (user_id,))
+
+        connection.execute("""
+            INSERT INTO password_reset_tokens
+                (user_id, token_hash, expires_at, created_at)
+            VALUES (?, ?, ?, ?)
+        """, (user_id, token_hash, expires_at, current_timestamp()))
+
+
+def get_password_reset_user(token_hash):
+    if not isinstance(token_hash, str) or len(token_hash) != 64:
+        return None
+
+    with get_connection() as connection:
+        row = connection.execute("""
+            SELECT u.id, u.username, u.email
+            FROM password_reset_tokens AS t
+            JOIN users AS u ON u.id = t.user_id
+            WHERE t.token_hash = ?
+              AND t.used_at IS NULL
+              AND t.expires_at > ?
+              AND u.is_active = 1
+        """, (token_hash, current_timestamp())).fetchone()
+
+        return dict(row) if row else None
+
+
+def complete_password_reset(token_hash, new_password):
+    if not isinstance(token_hash, str) or len(token_hash) != 64:
+        return False
+
+    if not isinstance(new_password, str) or len(new_password) < 12:
+        return False
+
+    password_hash = generate_password_hash(new_password)
+
+    with get_connection() as connection:
+        row = connection.execute("""
+            SELECT t.id, t.user_id
+            FROM password_reset_tokens AS t
+            JOIN users AS u ON u.id = t.user_id
+            WHERE t.token_hash = ?
+              AND t.used_at IS NULL
+              AND t.expires_at > ?
+              AND u.is_active = 1
+        """, (token_hash, current_timestamp())).fetchone()
+
+        if row is None:
+            return False
+
+        connection.execute("""
+            UPDATE users
+            SET password_hash = ?
+            WHERE id = ?
+        """, (password_hash, row["user_id"]))
+
+        connection.execute("""
+            UPDATE password_reset_tokens
+            SET used_at = ?
+            WHERE id = ? AND used_at IS NULL
+        """, (current_timestamp(), row["id"]))
+
+        connection.execute("""
+            DELETE FROM password_reset_tokens
+            WHERE user_id = ? AND id != ?
+        """, (row["user_id"], row["id"]))
+
+        return True
 
 
 # ---------------- USER ACCOUNT FUNCTIONS ----------------

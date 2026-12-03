@@ -1,5 +1,9 @@
 
 import csv
+import hashlib
+import smtplib
+import ssl
+from email.message import EmailMessage
 import io
 import ipaddress
 import json
@@ -9,7 +13,7 @@ import re
 import secrets
 import sqlite3
 
-from datetime import timedelta
+from datetime import timedelta, timezone
 from urllib.parse import urlsplit
 from functools import wraps
 
@@ -37,6 +41,9 @@ from database import (
     init_db,
     create_user,
     get_user_by_email,
+    create_password_reset_token,
+    get_password_reset_user,
+    complete_password_reset,
     get_user_by_id,
     verify_user_password,
     add_website,
@@ -383,6 +390,120 @@ def about():
 
 
 # --------------------------------------------------
+
+def send_password_reset_email(recipient, token):
+    mail_username = os.environ.get("MAIL_USERNAME", "").strip()
+    mail_password = os.environ.get("MAIL_APP_PASSWORD", "").replace(" ", "")
+    sender = os.environ.get("MAIL_DEFAULT_SENDER", mail_username).strip()
+
+    if not mail_username or not mail_password or not sender:
+        logging.error("Password reset email is not configured.")
+        return False
+
+    base_url = os.environ.get("APP_BASE_URL", "").strip().rstrip("/")
+    if not base_url:
+        base_url = request.url_root.rstrip("/")
+
+    reset_path = url_for("reset_password", token=token)
+    reset_url = base_url + reset_path
+
+    message = EmailMessage()
+    message["Subject"] = "Reset your VULN-LAB password"
+    message["From"] = sender
+    message["To"] = recipient
+    message.set_content(
+        "We received a request to reset your VULN-LAB password.\n\n"
+        f"Use this one-time link within 30 minutes:\n{reset_url}\n\n"
+        "If you did not request this, you can ignore this email."
+    )
+
+    context = ssl.create_default_context()
+
+    with smtplib.SMTP_SSL(
+        "smtp.gmail.com", 465, context=context, timeout=15
+    ) as smtp:
+        smtp.login(mail_username, mail_password)
+        smtp.send_message(message)
+
+    return True
+
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+@limiter.limit("3 per hour", methods=["POST"])
+def forgot_password():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+
+        if len(email) <= 254 and email:
+            try:
+                user = get_user_by_email(email)
+
+                if user and user["is_active"]:
+                    token = secrets.token_urlsafe(32)
+                    token_hash = hashlib.sha256(
+                        token.encode("utf-8")
+                    ).hexdigest()
+
+                    expires_at = (
+                        datetime.now(timezone.utc) + timedelta(minutes=30)
+                    ).isoformat(timespec="seconds")
+
+                    create_password_reset_token(
+                        user["id"], token_hash, expires_at
+                    )
+
+                    try:
+                        send_password_reset_email(email, token)
+                    except Exception:
+                        logging.exception("Password reset email delivery failed")
+
+            except Exception:
+                logging.exception("Forgot password request failed")
+
+        flash(
+            "If an account exists for that email, a password reset link "
+            "will be sent shortly.",
+            "success"
+        )
+        return redirect(url_for("forgot_password"))
+
+    return render_template("forgot_password.html")
+
+
+@app.route("/reset-password/<token>", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
+def reset_password(token):
+    if not isinstance(token, str) or len(token) > 200:
+        return render_template("reset_password.html", invalid=True)
+
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    user = get_password_reset_user(token_hash)
+
+    if user is None:
+        return render_template("reset_password.html", invalid=True)
+
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        if len(password) < 12:
+            flash("Password must contain at least 12 characters.", "error")
+        elif len(password) > 128:
+            flash("Password must not exceed 128 characters.", "error")
+        elif password != confirm_password:
+            flash("Passwords do not match.", "error")
+        elif complete_password_reset(token_hash, password):
+            flash(
+                "Your password has been reset. Please sign in.",
+                "success"
+            )
+            return redirect(url_for("login"))
+        else:
+            return render_template("reset_password.html", invalid=True)
+
+    return render_template("reset_password.html", invalid=False)
+
+
 # REGISTRATION
 # --------------------------------------------------
 
