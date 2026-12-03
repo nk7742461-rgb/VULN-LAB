@@ -112,12 +112,6 @@ csrf = CSRFProtect(app)
 
 RATE_LIMIT_STORAGE_URI = os.environ.get("RATE_LIMIT_STORAGE_URI")
 
-if APP_ENV == "production" and not RATE_LIMIT_STORAGE_URI:
-    raise RuntimeError(
-        "RATE_LIMIT_STORAGE_URI is required in production. "
-        "Configure shared Redis storage before deployment."
-    )
-
 limiter = Limiter(
     key_func=get_remote_address,
     app=app,
