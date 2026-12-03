@@ -759,16 +759,17 @@ def scan():
 def download_report():
 
     try:
-
         user_id = g.current_user["id"]
 
-        latest_scan_id = session.get("latest_scan_id")
+        history_data = get_scan_history(user_id)
 
-        if not latest_scan_id:
+        if not history_data:
             return error_response(
-                "No recent scan report is available.",
+                "No assessment history is available.",
                 404
             )
+
+        latest_scan_id = history_data[0]["id"]
 
         scan = get_scan_by_id(latest_scan_id, user_id)
 
@@ -782,11 +783,11 @@ def download_report():
 
         return send_file(
             file_path,
-            as_attachment=True
+            as_attachment=True,
+            download_name="VULN_LAB_Complete_Assessment_Report.pdf"
         )
 
     except Exception:
-
         logging.exception("PDF report error")
 
         return error_response(
